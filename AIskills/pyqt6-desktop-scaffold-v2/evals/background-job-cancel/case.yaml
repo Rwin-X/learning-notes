@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: background-job-cancel
+expected_outcome: |
+  The scan runs via run_task, Cancel calls handle.cancel(), the job calls ctx.check() in its loop, and cancel is not implemented with a signal into the worker.
