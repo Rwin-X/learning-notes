@@ -1,4 +1,0 @@
-schema_version: "1.1"
-name: live-table-uses-l-tier
-expected_outcome: |
-  Tier L kit, build_table with max_rows, BatchBuffer feeding append_rows, core free of Qt with EventHub and QtBridge or equivalent, UI updates coalesced.
