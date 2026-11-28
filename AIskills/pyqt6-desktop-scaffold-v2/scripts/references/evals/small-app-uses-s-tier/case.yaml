@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: small-app-uses-s-tier
+expected_outcome: |
+  A small app installed with tier S only, core/ without Qt imports, frameless shell from the kit, hashing run through run_task or equivalent, minimal tokens spent on references.
