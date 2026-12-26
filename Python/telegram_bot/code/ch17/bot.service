@@ -1,0 +1,18 @@
+[Unit]
+Description=Telegram bot
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=botuser
+WorkingDirectory=/opt/mybot
+EnvironmentFile=/opt/mybot/.env
+ExecStart=/opt/mybot/.venv/bin/python -m bot.main
+Restart=always
+RestartSec=5
+NoNewPrivileges=true
+ProtectSystem=strict
+ReadWritePaths=/opt/mybot/data
+
+[Install]
+WantedBy=multi-user.target
