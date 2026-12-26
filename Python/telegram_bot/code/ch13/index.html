@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<body>
+  <p id="out">Loading...</p>
+  <script>
+    const tg = window.Telegram.WebApp;
+    tg.ready();
+    fetch("/api/me", { headers: { "X-Init-Data": tg.initData } })
+      .then((r) => r.json())
+      .then((u) => {
+        // textContent prevents HTML injection.
+        document.getElementById("out").textContent =
+          u.error ? u.error : "Hello, " + u.name;
+      });
+  </script>
+</body>
+</html>
