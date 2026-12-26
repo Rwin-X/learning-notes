@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 660 130" font-family="Vazirmatn" font-size="14" text-anchor="middle">
+<g fill="none" stroke="#1f3a5f" stroke-width="1.5"><rect x="520" y="35" width="130" height="55" rx="6"/><rect x="265" y="35" width="130" height="55" rx="6"/><rect x="10" y="35" width="130" height="55" rx="6"/>
+<path d="M516 50H401M409 45l-8 5 8 5M261 50H146M154 45l-8 5 8 5M144 76H259M251 71l8 5-8 5M399 76H514M506 71l8 5-8 5"/></g>
+<g fill="#202124"><text x="585" y="68" direction="rtl">کاربر</text><text x="330" y="68" direction="rtl">سرور تلگرام</text><text x="75" y="68" direction="rtl">برنامهٔ بات شما</text>
+<text x="458" y="28" direction="rtl" font-size="12">پیام</text><text x="203" y="28" direction="rtl" font-size="12">Update</text><text x="203" y="105" direction="rtl" font-size="12">sendMessage</text><text x="458" y="105" direction="rtl" font-size="12">پاسخ</text></g></svg>
