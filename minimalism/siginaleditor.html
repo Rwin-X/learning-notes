@@ -1,0 +1,227 @@
+<!doctype html>
+<html lang="fa">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Signal Editor</title>
+<meta name="claude:search" content="A minimal dark text editor that renders what you type as floating dots in space, in Persian or English. It has a plain writing panel, autosave, and TXT and PNG export. A particle typography writer.">
+<link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Vazirmatn:wght@300;400;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#050505;--ink:#e9e6df;--dim:#77746e;--line:#222120;--sig:#ff5a1f;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+*{box-sizing:border-box;margin:0}
+html,body{height:100%;overflow:hidden;background:var(--bg);color:var(--ink);font-family:Vazirmatn,Tahoma,sans-serif}
+canvas{position:fixed;inset:0;width:100%;height:100%;cursor:text}
+.frame{position:fixed;inset:calc(14px + env(safe-area-inset-top,0px)) 14px calc(14px + env(safe-area-inset-bottom,0px));border:1px solid var(--line);pointer-events:none}
+#prog{position:absolute;top:-1px;left:-1px;height:1px;width:0;background:var(--sig);transition:width .4s}
+header{position:absolute;inset:18px 22px auto;display:flex;justify-content:space-between;direction:ltr;font-size:12px;color:var(--dim);letter-spacing:.08em}
+.dock{position:absolute;inset:auto 14px 14px;display:flex;flex-direction:column;align-items:center;gap:10px;direction:rtl}
+.dock>*{pointer-events:auto}
+nav{display:flex;flex-wrap:wrap;justify-content:center;gap:6px}
+button{font:300 12px Vazirmatn,Tahoma,sans-serif;background:var(--bg);color:var(--ink);border:1px solid var(--line);padding:9px 14px;cursor:pointer}
+button:hover,button[aria-pressed=true]{border-color:var(--sig)}
+button:focus-visible{outline:1px solid var(--sig);outline-offset:2px}
+textarea{position:fixed;left:0;bottom:0;width:90vw;height:40px;opacity:0;pointer-events:none;resize:none;font:400 16px/2 Vazirmatn,Tahoma,sans-serif;caret-color:var(--sig)}
+body.write textarea{position:static;width:min(720px,100%);height:24vh;opacity:1;pointer-events:auto;background:#0a0a0a;color:var(--ink);border:1px solid var(--line);outline:none;padding:12px 16px}
+body.write textarea:focus{border-color:#4a4844}
+::selection{background:var(--sig);color:#000}
+</style>
+</head>
+<body>
+<canvas id="c" aria-hidden="true"></canvas>
+<div class="frame">
+  <div id="prog"></div>
+  <header><span>SIGNAL</span><span id="count" dir="rtl"></span></header>
+  <div class="dock">
+    <textarea id="t" dir="auto" spellcheck="false" aria-label="متن شما" placeholder="اینجا بنویسید…"></textarea>
+    <nav>
+      <button id="bw" aria-pressed="false" title="Tab">متن‌نویس</button>
+      <button id="bt" title="Ctrl+S">ذخیره TXT</button>
+      <button id="bp">عکس PNG</button>
+      <button id="bx">پاک کردن</button>
+      <button id="bs" aria-pressed="false">صدا خاموش</button>
+    </nav>
+  </div>
+</div>
+<script>
+const $=id=>document.getElementById(id), c=$('c'), g=c.getContext('2d'), t=$('t');
+const off=document.createElement('canvas'), og=off.getContext('2d',{willReadFrequently:true});
+const calm=matchMedia('(prefers-reduced-motion: reduce)').matches, RTL=/^[^A-Za-z\u0590-\u08FF\uFB1D-\uFEFC]*[\u0590-\u08FF\uFB1D-\uFEFC]/;
+let W,H,D,P=[],lines=[],size=100,gap=4,lh=110,top0=0,mx=0,my=0,px=-999,py=-999,angle=0,dirty=true,caretPt=null;
+const dust=Array.from({length:110},()=>({x:Math.random(),y:Math.random(),s:Math.random()+.3}));
+try{t.value=localStorage.getItem('signal')||''}catch(e){}
+
+const font=(s,r)=>`${r?800:400} ${s}px "Bebas Neue", Vazirmatn, Tahoma, sans-serif`;
+function measure(s,rtl){og.font=font(size,rtl);og.direction=rtl?'rtl':'ltr';return og.measureText(s).width}
+
+function wrap(text,max){
+  const out=[];let base=0;
+  for(const para of text.split('\n')){
+    const rtl=RTL.test(para);let cur='',start=base;
+    const push=()=>{out.push({s:cur,start,rtl});start+=cur.length;cur=''};
+    for(let tok of para.match(/\s*\S+\s*|\s+/g)||[]){
+      if(cur&&measure((cur+tok).trimEnd(),rtl)>max)push();
+      while(tok.length>1&&measure(tok.trimEnd(),rtl)>max){
+        let n=tok.length-1;while(n>1&&measure(tok.slice(0,n),rtl)>max)n--;
+        cur=tok.slice(0,n);tok=tok.slice(n);push();
+      }
+      cur+=tok;
+    }
+    push();base+=para.length+1;
+  }
+  return out;
+}
+
+function layout(){
+  const empty=!t.value, text=empty?'بنویس':t.value;
+  const areaH=H-(document.body.classList.contains('write')?H*.24+100:70), max=W*.84;
+  const min=Math.max(40,Math.min(72,W*.09));
+  size=Math.round(Math.max(min,Math.min(areaH*.34,W*.22)));
+  let all;
+  for(;;){
+    all=wrap(text,max);
+    if(size<=min||(all.length<=3&&all.length*size*1.25<areaH*.8))break;
+    size=Math.max(min,Math.floor(size*.88));
+  }
+  lh=size*1.25;
+  const fit=Math.max(1,Math.min(4,Math.floor(areaH*.82/lh)));
+  const pos=empty?0:t.selectionDirection==='backward'?t.selectionStart:t.selectionEnd;
+  let at=0;all.forEach((l,i)=>{if(l.start<=pos)at=i});
+  const from=Math.max(0,Math.min(at-fit+1,all.length-fit));
+  lines=all.slice(from,from+fit);
+  top0=Math.max(56,(areaH-lines.length*lh)/2+20);
+  off.width=W;off.height=H;og.textAlign='left';og.textBaseline='middle';og.fillStyle='#fff';
+  lines.forEach((l,i)=>{
+    l.w=measure(l.s,l.rtl);l.x=(W-l.w)/2;l.y=top0+i*lh+lh/2;
+    og.fillText(l.s,l.x,l.y);
+  });
+  const i=at-from, l=lines[i];
+  caretPt=l?{x:caretX(l,empty?0:pos),y:l.y}:null;
+  if(empty&&caretPt)caretPt.x=l.x+l.w+14;
+
+  const data=og.getImageData(0,0,W,H).data;let pts;
+  gap=Math.max(3,Math.round(size/36));
+  for(;;gap++){
+    pts=[];
+    for(let x=0;x<W;x+=gap)for(let y=0;y<H;y+=gap)if(data[(y*W+x)*4+3]>128)pts.push(x,y);
+    if(pts.length<=14000)break;
+  }
+  const n=pts.length/2;
+  for(let k=0;k<n;k++){
+    let p=P[k];
+    if(!p){const o=caretPt||{x:W/2,y:H/2};
+      p=P[k]={x:o.x+(Math.random()-.5)*120,y:o.y+(Math.random()-.5)*120,vx:0,vy:0,a:0,z:(Math.random()-.5)*26,f:Math.random()*7,o:Math.random()<.045}}
+    p.tx=pts[k*2];p.ty=pts[k*2+1];p.live=true;p.ghost=empty;
+  }
+  for(let k=n;k<P.length;k++)P[k].live=false;
+}
+function caretX(l,pos){
+  const w=measure(l.s.slice(0,Math.max(0,Math.min(pos-l.start,l.s.length))),l.rtl);
+  return l.rtl?l.x+l.w-w:l.x+w;
+}
+function project(x,y,z){
+  const cx=W/2,cy=H*.42,dx=x-cx,X=dx*Math.cos(angle)+z*Math.sin(angle),Z=z*Math.cos(angle)-dx*Math.sin(angle),k=1400/(1400+Z);
+  return [cx+X*k,cy+(y-cy)*k+my*8];
+}
+
+function ring(rx,ry,rot){
+  g.beginPath();g.ellipse(W/2,lines.length?top0+lines.length*lh/2:H*.42,rx,ry,rot,0,7);g.stroke();
+}
+function frame(now){
+  const s=now/1000;
+  if(dirty){dirty=false;layout()}
+  angle=(calm?0:Math.sin(s*.45)*.09)+mx*.14;
+  g.fillStyle='#050505';g.fillRect(0,0,W,H);
+  g.fillStyle='#3a3936';
+  for(const d of dust){const x=(d.x*W+(calm?0:s*d.s*4))%W;g.fillRect(x,d.y*H,d.s,d.s)}
+  g.strokeStyle='#262523';g.lineWidth=1;
+  const R=Math.min(W*.44,620),tilt=calm?0:Math.sin(s*.2)*.05;
+  ring(R*.8,R*.22,.02+tilt);ring(R,R*.27,-.4-tilt);
+
+  const a=t.selectionStart,b=t.selectionEnd;
+  if(a!==b){g.fillStyle='#ff5a1f30';
+    for(const l of lines){
+      const from=Math.max(a,l.start),to=Math.min(b,l.start+l.s.length);
+      if(from>=to)continue;
+      const x1=caretX(l,from),x2=caretX(l,to),h=size*.55;
+      g.beginPath();
+      for(const [x,y] of [[x1,l.y-h],[x2,l.y-h],[x2,l.y+h],[x1,l.y+h]])g.lineTo(...project(x,y,0));
+      g.fill();
+    }}
+
+  const dot=Math.max(1.5,gap*.5),orange=[];
+  g.fillStyle='#e9e6df';
+  for(let k=P.length-1;k>=0;k--){
+    const p=P[k];
+    if(p.live){
+      p.vx=(p.vx+(p.tx-p.x)*.028)*.8;p.vy=(p.vy+(p.ty-p.y)*.028)*.8;
+      p.a+=((p.ghost?.28:.92)-p.a)*.08;
+    }else{p.a*=.9;p.vy-=.05;if(p.a<.03){P.splice(k,1);continue}}
+    const dx=p.x-px,dy=p.y-py,q=dx*dx+dy*dy;
+    if(q<4900&&q>1){const d=Math.sqrt(q),push=(70-d)/22;p.vx+=dx/d*push;p.vy+=dy/d*push}
+    p.x+=p.vx;p.y+=p.vy;
+    const fx=calm?0:Math.sin(s*1.3+p.f)*1.2,fy=calm?0:Math.cos(s*1.1+p.f*2)*1.6;
+    const [X,Y]=project(p.x+fx,p.y+fy,p.z);
+    if(p.o){orange.push(X,Y,p.a);continue}
+    g.globalAlpha=p.a;g.fillRect(X,Y,dot,dot);
+  }
+  g.fillStyle='#ff5a1f';
+  for(let k=0;k<orange.length;k+=3){g.globalAlpha=orange[k+2];g.fillRect(orange[k],orange[k+1],dot*1.15,dot*1.15)}
+  g.globalAlpha=1;
+  if(caretPt&&a===b&&(calm||s%1.1<.65)){
+    g.strokeStyle='#ff5a1f';g.lineWidth=2;g.beginPath();
+    g.moveTo(...project(caretPt.x,caretPt.y-size*.42,0));g.lineTo(...project(caretPt.x,caretPt.y+size*.42,0));g.stroke();
+  }
+  requestAnimationFrame(frame);
+}
+
+function resize(){D=Math.min(devicePixelRatio||1,2);W=innerWidth;H=innerHeight;c.width=W*D;c.height=H*D;g.setTransform(D,0,0,D,0,0);dirty=true}
+function stats(){
+  const v=t.value.trim(),w=v?v.split(/\s+/).length:0;
+  $('count').textContent=`${w.toLocaleString('fa')} واژه، ${t.value.length.toLocaleString('fa')} نویسه`;
+  $('prog').style.width=Math.min(100,t.value.length/5)+'%';
+}
+let ac=null,sound=false;
+function tick(){
+  if(!sound)return;
+  ac=ac||new AudioContext();
+  const o=ac.createOscillator(),v=ac.createGain(),n=ac.currentTime;
+  o.type='triangle';o.frequency.value=180+Math.random()*90;
+  v.gain.setValueAtTime(.07,n);v.gain.exponentialRampToValueAtTime(.001,n+.06);
+  o.connect(v).connect(ac.destination);o.start(n);o.stop(n+.07);
+}
+t.addEventListener('input',()=>{dirty=true;stats();tick();try{localStorage.setItem('signal',t.value)}catch(e){}});
+document.addEventListener('selectionchange',()=>dirty=true);
+t.addEventListener('keyup',()=>dirty=true);
+
+let dl=null;
+window.claude?.use?.('downloads').then(d=>dl=d);
+async function save(filename,data){
+  try{
+    if(dl)await dl.save({filename,data});
+    else{const u=URL.createObjectURL(data),l=document.createElement('a');l.href=u;l.download=filename;l.click();setTimeout(()=>URL.revokeObjectURL(u),2000)}
+  }catch(e){$('count').textContent='ذخیره انجام نشد؛ دوباره دکمه را بزنید.'}
+}
+const saveTxt=()=>save('signal.txt',new Blob([t.value],{type:'text/plain;charset=utf-8'}));
+function toggle(){
+  const on=document.body.classList.toggle('write');
+  $('bw').setAttribute('aria-pressed',on);dirty=true;t.focus();
+}
+$('bw').onclick=toggle;
+$('bt').onclick=saveTxt;
+$('bp').onclick=()=>c.toBlob(b=>save('signal.png',b));
+$('bx').onclick=()=>{t.focus();t.select();if(!document.execCommand('delete')){t.value='';t.dispatchEvent(new Event('input'))}};
+$('bs').onclick=e=>{sound=!sound;e.target.textContent=sound?'صدا روشن':'صدا خاموش';e.target.setAttribute('aria-pressed',sound);tick();t.focus()};
+c.onclick=()=>t.focus();
+addEventListener('keydown',e=>{
+  if((e.ctrlKey||e.metaKey)&&e.code==='KeyS'){e.preventDefault();saveTxt();return}
+  if(e.key==='Escape'||(e.key==='Tab'&&!e.shiftKey&&document.activeElement===t)){e.preventDefault();toggle();return}
+  if(document.activeElement===document.body&&!e.ctrlKey&&!e.metaKey&&e.key.length===1)t.focus();
+});
+addEventListener('pointermove',e=>{px=e.clientX;py=e.clientY;mx=e.clientX/W-.5;my=e.clientY/H-.5});
+addEventListener('pointerout',()=>{px=py=-999});
+addEventListener('resize',resize);
+resize();stats();t.focus();requestAnimationFrame(frame);
+Promise.all([document.fonts.load('400 80px "Bebas Neue"'),document.fonts.load('800 80px Vazirmatn','متن')]).then(()=>dirty=true).catch(()=>{});
+</script>
+</body>
+</html>
